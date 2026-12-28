@@ -67,9 +67,9 @@ echo "8) Signing APK..."
   --ks-key-alias litepdf \
   --ks-pass pass:litepdf123 \
   --key-pass pass:litepdf123 \
-  --out "$OUT/LitePDF-v1.2.0.apk" \
+  --out "$OUT/LitePDF-v1.3.0.apk" \
   "$OUT/aligned.apk"
 
 echo "9) Verifying APK..."
-"$APKSIGNER" verify --verbose "$OUT/LitePDF-v1.2.0.apk"
-ls -lh "$OUT/LitePDF-v1.2.0.apk"
+"$APKSIGNER" verify --verbose "$OUT/LitePDF-v1.3.0.apk"
+ls -lh "$OUT/LitePDF-v1.3.0.apk"

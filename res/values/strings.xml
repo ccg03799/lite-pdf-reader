@@ -24,4 +24,15 @@
     <string name="convert_success">تم إنشاء ملف PDF بنجاح</string>
     <string name="convert_error">تعذر تحويل الصور إلى PDF. حاول مرة أخرى.</string>
     <string name="no_images_selected">لم يتم اختيار أي صور</string>
+    <string name="scan_camera">مسح بالكاميرا (PDF)</string>
+    <string name="crop_title">ضبط حدود المستند</string>
+    <string name="crop_hint">اسحب الزوايا الأربعة لتعديل القص</string>
+    <string name="retake">إعادة</string>
+    <string name="auto_crop">قص ذكي</string>
+    <string name="add_page">إضافة صفحة</string>
+    <string name="save_pdf">حفظ PDF</string>
+    <string name="filter_original">أصلي</string>
+    <string name="filter_enhance">تحسين</string>
+    <string name="filter_bw">أبيض وأسود</string>
+    <string name="camera_error">تعذر فتح الكاميرا على هذا الجهاز.</string>
 </resources>

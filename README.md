@@ -17,7 +17,7 @@
 
 ## التحميل
 حمّل التطبيق مباشرة (بدون متجر):
-- [LitePDF-v1.2.0.apk](https://raw.githubusercontent.com/ccg03799/lite-pdf-reader/main/LitePDF-v1.2.0.apk) (~37 KB) — يطلب التعيين كقارئ PDF افتراضي + يدعم تحويل صورة أو أكثر إلى PDF
+- [LitePDF-v1.3.0.apk](https://raw.githubusercontent.com/ccg03799/lite-pdf-reader/main/LitePDF-v1.3.0.apk) (~45 KB) — قارئ PDF + مسح بالكاميرا + قص ذكي وتعديل يدوي + تحويل صور متعددة إلى PDF
 
 ## البناء من المصدر
 يتطلب Android SDK Build-Tools 35 و Platform android-35 و JDK:

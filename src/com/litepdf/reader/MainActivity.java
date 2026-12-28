@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private static final int REQ_OPEN_PDF = 1001;
     private static final int REQ_PICK_IMAGES = 1002;
     private static final int REQ_SAVE_PDF = 1003;
+    private static final int REQ_SCAN_CAMERA = 1004;
     private static final String PREFS_NAME = "litepdf_prefs";
     private static final String KEY_NIGHT_MODE = "night_mode";
     private static final String KEY_RECENTS = "recent_uris";
@@ -220,20 +221,41 @@ public class MainActivity extends Activity {
         btnLp.bottomMargin = dp(12);
         layout.addView(openBtn, btnLp);
 
-        // Convert Images to PDF Button
+        // Scan & Convert Row
+        LinearLayout toolsRow = new LinearLayout(this);
+        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams toolsRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toolsRowLp.bottomMargin = dp(24);
+
+        Button scanBtn = new Button(this);
+        scanBtn.setText(R.string.scan_camera);
+        scanBtn.setTextColor(Color.WHITE);
+        scanBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        scanBtn.setTypeface(null, Typeface.BOLD);
+        scanBtn.setAllCaps(false);
+        scanBtn.setBackground(roundedRect(Color.parseColor("#0284C7"), 14));
+        scanBtn.setPadding(dp(12), dp(13), dp(12), dp(13));
+        scanBtn.setOnClickListener(v -> startActivityForResult(
+                new Intent(MainActivity.this, ScanActivity.class), REQ_SCAN_CAMERA));
+        LinearLayout.LayoutParams scanLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        scanLp.setMarginEnd(dp(6));
+        toolsRow.addView(scanBtn, scanLp);
+
         Button imgToPdfBtn = new Button(this);
         imgToPdfBtn.setText(R.string.images_to_pdf);
         imgToPdfBtn.setTextColor(Color.WHITE);
-        imgToPdfBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        imgToPdfBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         imgToPdfBtn.setTypeface(null, Typeface.BOLD);
         imgToPdfBtn.setAllCaps(false);
         imgToPdfBtn.setBackground(roundedRect(Color.parseColor("#1E293B"), 14));
-        imgToPdfBtn.setPadding(dp(20), dp(13), dp(20), dp(13));
+        imgToPdfBtn.setPadding(dp(12), dp(13), dp(12), dp(13));
         imgToPdfBtn.setOnClickListener(v -> launchImagePicker());
-        LinearLayout.LayoutParams imgBtnLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        imgBtnLp.bottomMargin = dp(24);
-        layout.addView(imgToPdfBtn, imgBtnLp);
+        LinearLayout.LayoutParams imgBtnLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        imgBtnLp.setMarginStart(dp(6));
+        toolsRow.addView(imgToPdfBtn, imgBtnLp);
+
+        layout.addView(toolsRow, toolsRowLp);
 
         // Recent section header
         LinearLayout recentHeader = new LinearLayout(this);
@@ -535,6 +557,11 @@ public class MainActivity extends Activity {
                 List<Uri> copy = new ArrayList<>(pendingImageUris);
                 pendingImageUris.clear();
                 convertImagesToPdf(copy, destUri);
+            }
+        } else if (requestCode == REQ_SCAN_CAMERA) {
+            String uriStr = data.getStringExtra(ScanActivity.EXTRA_RESULT_PDF_URI);
+            if (uriStr != null && !uriStr.isEmpty()) {
+                openPdfUri(Uri.parse(uriStr), true);
             }
         }
     }
