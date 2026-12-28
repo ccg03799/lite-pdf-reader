@@ -16,7 +16,8 @@
 - **التوافق:** أندرويد 5.0 (API 21) فأحدث حتى أندرويد 15 (API 35).
 
 ## التحميل
-حمّل أحدث نسخة APK مباشرة من صفحة [Releases](../../releases/latest).
+حمّل التطبيق مباشرة (بدون متجر):
+- [LitePDF-v1.0.0.apk](https://raw.githubusercontent.com/ccg03799/lite-pdf-reader/main/LitePDF-v1.0.0.apk) (~29 KB)
 
 ## البناء من المصدر
 يتطلب Android SDK Build-Tools 35 و Platform android-35 و JDK:
