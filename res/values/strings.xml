@@ -15,4 +15,8 @@
     <string name="share">مشاركة</string>
     <string name="error_open_pdf">تعذر فتح ملف PDF. قد يكون الملف تالفاً أو محمياً بكلمة مرور.</string>
     <string name="clear_recent">مسح القائمة</string>
+    <string name="default_dialog_title">تعيين كقارئ افتراضي</string>
+    <string name="default_dialog_msg">هل تريد جعل LitePDF القارئ الافتراضي لملفات PDF؟\n\nسيتم فتح إعدادات التطبيق — اضغط على «الفتح بشكل افتراضي»، أو عند فتح أي ملف PDF اختر LitePDF ثم «دائماً».</string>
+    <string name="set_default_now">تعيين الآن</string>
+    <string name="later">لاحقاً</string>
 </resources>

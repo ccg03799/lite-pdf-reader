@@ -46,7 +46,7 @@ cp "$OUT/unsigned.apk" "$OUT/with_dex.apk"
 echo "6) Zipaligning..."
 "$ZIPALIGN" -f 4 "$OUT/with_dex.apk" "$OUT/aligned.apk"
 
-KEYSTORE="$OUT/release.jks"
+KEYSTORE="release.jks"
 if [ ! -f "$KEYSTORE" ]; then
   echo "7) Generating signing keystore..."
   keytool -genkeypair -v \
@@ -67,9 +67,9 @@ echo "8) Signing APK..."
   --ks-key-alias litepdf \
   --ks-pass pass:litepdf123 \
   --key-pass pass:litepdf123 \
-  --out "$OUT/LitePDF-v1.0.0.apk" \
+  --out "$OUT/LitePDF-v1.1.0.apk" \
   "$OUT/aligned.apk"
 
 echo "9) Verifying APK..."
-"$APKSIGNER" verify --verbose "$OUT/LitePDF-v1.0.0.apk"
-ls -lh "$OUT/LitePDF-v1.0.0.apk"
+"$APKSIGNER" verify --verbose "$OUT/LitePDF-v1.1.0.apk"
+ls -lh "$OUT/LitePDF-v1.1.0.apk"

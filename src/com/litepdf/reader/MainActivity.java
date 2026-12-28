@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -13,11 +15,13 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
@@ -48,6 +52,7 @@ public class MainActivity extends Activity {
     private static final String KEY_RECENTS = "recent_uris";
     private static final String KEY_PAGE_PREFIX = "page_";
     private static final String KEY_NAME_PREFIX = "name_";
+    private static final String KEY_DEFAULT_PROMPT_SHOWN = "default_prompt_shown";
     private static final int MAX_RECENTS = 15;
 
     private SharedPreferences prefs;
@@ -104,6 +109,7 @@ public class MainActivity extends Activity {
 
         if (!handleIncomingIntent(getIntent())) {
             showHome();
+            maybePromptSetDefault();
         }
     }
 
@@ -745,6 +751,55 @@ public class MainActivity extends Activity {
         }
         pageCount = 0;
         currentUri = null;
+    }
+
+    private void maybePromptSetDefault() {
+        if (prefs.getBoolean(KEY_DEFAULT_PROMPT_SHOWN, false)) {
+            return;
+        }
+        if (isDefaultPdfReader()) {
+            prefs.edit().putBoolean(KEY_DEFAULT_PROMPT_SHOWN, true).apply();
+            return;
+        }
+        prefs.edit().putBoolean(KEY_DEFAULT_PROMPT_SHOWN, true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.default_dialog_title)
+                .setMessage(R.string.default_dialog_msg)
+                .setPositiveButton(R.string.set_default_now, (dialog, which) -> openDefaultSettings())
+                .setNegativeButton(R.string.later, null)
+                .setCancelable(true)
+                .show();
+    }
+
+    private boolean isDefaultPdfReader() {
+        try {
+            Intent test = new Intent(Intent.ACTION_VIEW);
+            test.setDataAndType(Uri.parse("content://com.litepdf.reader/test.pdf"), "application/pdf");
+            ResolveInfo info = getPackageManager().resolveActivity(test, PackageManager.MATCH_DEFAULT_ONLY);
+            return info != null && info.activityInfo != null
+                    && getPackageName().equals(info.activityInfo.packageName);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void openDefaultSettings() {
+        Intent intent;
+        if (Build.VERSION.SDK_INT >= 31) {
+            intent = new Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            try {
+                startActivity(intent);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
