@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PointF;
@@ -19,18 +21,27 @@ public class CropView extends View {
     private final PointF[] corners = SmartCropDetector.defaultCorners();
     private int activeIndex = -1;
 
+    private final Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint dimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint handleFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint handleStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint loupeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint loupeBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint crossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path quadPath = new Path();
+    private final Path loupeClip = new Path();
+    private final Matrix loupeMatrix = new Matrix();
+
     private final float handleRadius;
     private final float touchRadius;
+    private final float loupeRadius;
 
     public CropView(Context context) {
         super(context);
         handleRadius = dp(11);
-        touchRadius = dp(38);
+        touchRadius = dp(40);
+        loupeRadius = dp(52);
 
         dimPaint.setColor(Color.parseColor("#88000000"));
         dimPaint.setStyle(Paint.Style.FILL);
@@ -45,6 +56,17 @@ public class CropView extends View {
         handleStrokePaint.setColor(Color.WHITE);
         handleStrokePaint.setStrokeWidth(dp(2.5f));
         handleStrokePaint.setStyle(Paint.Style.STROKE);
+
+        loupeBgPaint.setColor(Color.parseColor("#0F172A"));
+        loupeBgPaint.setStyle(Paint.Style.FILL);
+
+        loupeBorderPaint.setColor(Color.WHITE);
+        loupeBorderPaint.setStrokeWidth(dp(3));
+        loupeBorderPaint.setStyle(Paint.Style.STROKE);
+
+        crossPaint.setColor(Color.parseColor("#38BDF8"));
+        crossPaint.setStrokeWidth(dp(1.5f));
+        crossPaint.setStyle(Paint.Style.STROKE);
     }
 
     private float dp(float v) {
@@ -54,6 +76,11 @@ public class CropView extends View {
     public void setBitmap(Bitmap bm) {
         this.bitmap = bm;
         computeImageRect();
+        invalidate();
+    }
+
+    public void setPreviewFilter(ColorFilter cf) {
+        imgPaint.setColorFilter(cf);
         invalidate();
     }
 
@@ -113,9 +140,8 @@ public class CropView extends View {
         canvas.drawColor(Color.parseColor("#0F172A"));
         if (bitmap == null || imageRect.isEmpty()) return;
 
-        canvas.drawBitmap(bitmap, null, imageRect, null);
+        canvas.drawBitmap(bitmap, null, imageRect, imgPaint);
 
-        // Build quad path in view coordinates
         quadPath.reset();
         quadPath.moveTo(toViewX(corners[0].x), toViewY(corners[0].y));
         quadPath.lineTo(toViewX(corners[1].x), toViewY(corners[1].y));
@@ -123,7 +149,6 @@ public class CropView extends View {
         quadPath.lineTo(toViewX(corners[3].x), toViewY(corners[3].y));
         quadPath.close();
 
-        // Dim area outside the quad
         canvas.save();
         Path outer = new Path();
         outer.addRect(imageRect, Path.Direction.CW);
@@ -132,17 +157,58 @@ public class CropView extends View {
         canvas.drawPath(outer, dimPaint);
         canvas.restore();
 
-        // Border lines
         canvas.drawPath(quadPath, linePaint);
 
-        // Draggable corner handles
         for (int i = 0; i < 4; i++) {
             float vx = toViewX(corners[i].x);
             float vy = toViewY(corners[i].y);
-            float r = (i == activeIndex) ? handleRadius * 1.25f : handleRadius;
+            float r = (i == activeIndex) ? handleRadius * 1.15f : handleRadius;
             canvas.drawCircle(vx, vy, r, handleFillPaint);
             canvas.drawCircle(vx, vy, r, handleStrokePaint);
         }
+
+        // Draw circular magnifier loupe while dragging a corner
+        if (activeIndex != -1) {
+            drawLoupe(canvas, corners[activeIndex]);
+        }
+    }
+
+    private void drawLoupe(Canvas canvas, PointF normCorner) {
+        float vx = toViewX(normCorner.x);
+        float vy = toViewY(normCorner.y);
+
+        // Position loupe above the corner, or flip down if near the top edge
+        float cx = clamp(vx, loupeRadius + dp(12), getWidth() - loupeRadius - dp(12));
+        float cy = vy - loupeRadius - dp(44);
+        if (cy < loupeRadius + dp(8)) {
+            cy = vy + loupeRadius + dp(44);
+        }
+
+        canvas.drawCircle(cx, cy, loupeRadius, loupeBgPaint);
+
+        canvas.save();
+        loupeClip.reset();
+        loupeClip.addCircle(cx, cy, loupeRadius, Path.Direction.CW);
+        canvas.clipPath(loupeClip);
+
+        float zoom = 2.2f;
+        float dispScale = imageRect.width() / bitmap.getWidth();
+        float totalScale = dispScale * zoom;
+        float bmpX = normCorner.x * bitmap.getWidth();
+        float bmpY = normCorner.y * bitmap.getHeight();
+
+        loupeMatrix.reset();
+        loupeMatrix.postScale(totalScale, totalScale);
+        loupeMatrix.postTranslate(cx - bmpX * totalScale, cy - bmpY * totalScale);
+        canvas.drawBitmap(bitmap, loupeMatrix, imgPaint);
+
+        // Crosshair
+        float ch = dp(12);
+        canvas.drawLine(cx - ch, cy, cx + ch, cy, crossPaint);
+        canvas.drawLine(cx, cy - ch, cx, cy + ch, crossPaint);
+        canvas.restore();
+
+        canvas.drawCircle(cx, cy, loupeRadius, loupeBorderPaint);
     }
 
     @Override

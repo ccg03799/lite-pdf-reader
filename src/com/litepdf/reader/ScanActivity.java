@@ -1,6 +1,7 @@
 package com.litepdf.reader;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.ProgressDialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -34,6 +35,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -43,26 +45,39 @@ import java.util.concurrent.Executors;
 public class ScanActivity extends Activity {
 
     public static final String EXTRA_RESULT_PDF_URI = "result_pdf_uri";
+    public static final String EXTRA_IMAGE_URIS = "extra_image_uris";
     private static final int REQ_CAMERA = 2001;
     private static final int REQ_SAVE_PDF = 2002;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<File> scannedPageFiles = new ArrayList<>();
+    private final List<Uri> galleryQueue = new ArrayList<>();
 
     private File currentPhotoFile;
     private Bitmap currentBitmap;
-    private int selectedFilter = SmartCropDetector.FILTER_ENHANCE;
+    private int selectedFilter = SmartCropDetector.FILTER_WHITEN;
+    private boolean galleryMode = false;
 
     private CropView cropView;
     private TextView pageCountBadge;
-    private TextView[] filterBtns = new TextView[3];
+    private final TextView[] filterBtns = new TextView[4];
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         buildUi();
-        launchCamera();
+
+        ArrayList<String> incoming = getIntent().getStringArrayListExtra(EXTRA_IMAGE_URIS);
+        if (incoming != null && !incoming.isEmpty()) {
+            galleryMode = true;
+            for (String s : incoming) {
+                galleryQueue.add(Uri.parse(s));
+            }
+            loadNextGalleryImage();
+        } else {
+            launchCamera();
+        }
     }
 
     private int dp(int value) {
@@ -102,14 +117,14 @@ public class ScanActivity extends Activity {
         TextView title = new TextView(this);
         title.setText(R.string.crop_title);
         title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         title.setTypeface(null, Typeface.BOLD);
         titleWrap.addView(title);
 
         TextView hint = new TextView(this);
         hint.setText(R.string.crop_hint);
         hint.setTextColor(Color.parseColor("#94A3B8"));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         titleWrap.addView(hint);
         topBar.addView(titleWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -118,7 +133,8 @@ public class ScanActivity extends Activity {
         pageCountBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         pageCountBadge.setTypeface(null, Typeface.BOLD);
         pageCountBadge.setBackground(roundedRect(Color.parseColor("#0284C7"), 10));
-        pageCountBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        pageCountBadge.setPadding(dp(10), dp(6), dp(10), dp(6));
+        pageCountBadge.setOnClickListener(v -> showPageManagerDialog());
         updateBadge();
         topBar.addView(pageCountBadge);
 
@@ -130,28 +146,28 @@ public class ScanActivity extends Activity {
         root.addView(cropView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Filter row
+        // Filter row (with instant live preview!)
         LinearLayout filterRow = new LinearLayout(this);
         filterRow.setOrientation(LinearLayout.HORIZONTAL);
         filterRow.setGravity(Gravity.CENTER);
         filterRow.setBackgroundColor(Color.parseColor("#1E293B"));
-        filterRow.setPadding(dp(10), dp(8), dp(10), dp(6));
+        filterRow.setPadding(dp(8), dp(8), dp(8), dp(6));
 
-        int[] labels = {R.string.filter_original, R.string.filter_enhance, R.string.filter_bw};
-        for (int i = 0; i < 3; i++) {
+        int[] labels = {R.string.filter_original, R.string.filter_enhance, R.string.filter_whiten, R.string.filter_bw};
+        for (int i = 0; i < 4; i++) {
             final int filter = i;
             TextView b = new TextView(this);
             b.setText(labels[i]);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             b.setTypeface(null, Typeface.BOLD);
             b.setGravity(Gravity.CENTER);
-            b.setPadding(dp(12), dp(7), dp(12), dp(7));
+            b.setPadding(dp(6), dp(8), dp(6), dp(8));
             b.setOnClickListener(v -> {
                 selectedFilter = filter;
                 updateFilterUi();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(4), 0, dp(4), 0);
+            lp.setMargins(dp(3), 0, dp(3), 0);
             filterBtns[i] = b;
             filterRow.addView(b, lp);
         }
@@ -164,23 +180,29 @@ public class ScanActivity extends Activity {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.setBackgroundColor(Color.parseColor("#1E293B"));
-        actions.setPadding(dp(10), dp(6), dp(10), dp(12));
+        actions.setPadding(dp(8), dp(4), dp(8), dp(12));
 
-        TextView retakeBtn = makeActionBtn(getString(R.string.retake), "#334155");
-        retakeBtn.setOnClickListener(v -> launchCamera());
-        actions.addView(retakeBtn, weightedBtnLp());
+        TextView rotateBtn = makeActionBtn("↻ " + getString(R.string.rotate), "#334155");
+        rotateBtn.setOnClickListener(v -> rotateCurrent());
+        actions.addView(rotateBtn, weightedBtnLp());
 
         TextView autoBtn = makeActionBtn(getString(R.string.auto_crop), "#334155");
         autoBtn.setOnClickListener(v -> {
             if (currentBitmap != null) {
-                PointF[] auto = SmartCropDetector.detectDocumentCorners(currentBitmap);
-                cropView.setCorners(auto);
+                cropView.setCorners(SmartCropDetector.detectDocumentCorners(currentBitmap));
             }
         });
         actions.addView(autoBtn, weightedBtnLp());
 
         TextView addBtn = makeActionBtn(getString(R.string.add_page), "#0284C7");
-        addBtn.setOnClickListener(v -> commitCurrentPage(true));
+        addBtn.setOnClickListener(v -> {
+            if (galleryMode && !galleryQueue.isEmpty()) {
+                commitCurrentPage(true);
+            } else {
+                galleryMode = false;
+                commitCurrentPage(true);
+            }
+        });
         actions.addView(addBtn, weightedBtnLp());
 
         TextView saveBtn = makeActionBtn(getString(R.string.save_pdf), "#DC2626");
@@ -207,22 +229,121 @@ public class ScanActivity extends Activity {
         tv.setTypeface(null, Typeface.BOLD);
         tv.setGravity(Gravity.CENTER);
         tv.setBackground(roundedRect(Color.parseColor(colorHex), 10));
-        tv.setPadding(dp(6), dp(11), dp(6), dp(11));
+        tv.setPadding(dp(4), dp(11), dp(4), dp(11));
         return tv;
     }
 
     private void updateFilterUi() {
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             boolean active = (i == selectedFilter);
             filterBtns[i].setBackground(roundedRect(
                     Color.parseColor(active ? "#0284C7" : "#334155"), 8));
             filterBtns[i].setTextColor(active ? Color.WHITE : Color.parseColor("#CBD5E1"));
         }
+        if (cropView != null) {
+            cropView.setPreviewFilter(SmartCropDetector.getPreviewColorFilter(selectedFilter));
+        }
+    }
+
+    private void rotateCurrent() {
+        if (currentBitmap == null) return;
+        PointF[] rotatedCorners = SmartCropDetector.rotateCorners90(cropView.getCorners());
+        currentBitmap = SmartCropDetector.rotateBitmap90(currentBitmap);
+        cropView.setBitmap(currentBitmap);
+        cropView.setCorners(rotatedCorners);
     }
 
     private void updateBadge() {
         int total = scannedPageFiles.size() + (currentBitmap != null ? 1 : 0);
-        pageCountBadge.setText("ص " + Math.max(1, total));
+        pageCountBadge.setText("صفحات: " + Math.max(1, total) + " ▾");
+    }
+
+    private void showPageManagerDialog() {
+        if (scannedPageFiles.isEmpty()) {
+            Toast.makeText(this, "لم تتم إضافة صفحات سابقة بعد — اضغط «إضافة» أولاً", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[scannedPageFiles.size()];
+        for (int i = 0; i < scannedPageFiles.size(); i++) {
+            labels[i] = "صفحة " + (i + 1) + "  (اضغط للإدارة)";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.manage_pages)
+                .setItems(labels, (dialog, idx) -> showSinglePageActions(idx))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void showSinglePageActions(final int idx) {
+        List<String> opts = new ArrayList<>();
+        final List<Integer> codes = new ArrayList<>();
+        if (idx > 0) {
+            opts.add("تحريك للأعلى ↑");
+            codes.add(1);
+        }
+        if (idx < scannedPageFiles.size() - 1) {
+            opts.add("تحريك للأسفل ↓");
+            codes.add(2);
+        }
+        opts.add("حذف الصفحة 🗑");
+        codes.add(3);
+
+        new AlertDialog.Builder(this)
+                .setTitle("صفحة " + (idx + 1))
+                .setItems(opts.toArray(new String[0]), (d, which) -> {
+                    int code = codes.get(which);
+                    if (code == 1) {
+                        Collections.swap(scannedPageFiles, idx, idx - 1);
+                    } else if (code == 2) {
+                        Collections.swap(scannedPageFiles, idx, idx + 1);
+                    } else if (code == 3) {
+                        File removed = scannedPageFiles.remove(idx);
+                        try {
+                            removed.delete();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    updateBadge();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void loadNextGalleryImage() {
+        if (galleryQueue.isEmpty()) {
+            launchSavePdf();
+            return;
+        }
+        final Uri uri = galleryQueue.remove(0);
+        final ProgressDialog pd = new ProgressDialog(this);
+        pd.setMessage(getString(R.string.auto_crop) + "...");
+        pd.setCancelable(false);
+        pd.show();
+
+        executor.execute(() -> {
+            Bitmap decoded = decodeUriWithExif(uri, 1800);
+            PointF[] detected = decoded != null
+                    ? SmartCropDetector.detectDocumentCorners(decoded)
+                    : SmartCropDetector.defaultCorners();
+            mainHandler.post(() -> {
+                try {
+                    if (pd.isShowing()) pd.dismiss();
+                } catch (Exception ignored) {
+                }
+                if (decoded == null) {
+                    loadNextGalleryImage();
+                    return;
+                }
+                if (currentBitmap != null && !currentBitmap.isRecycled()) {
+                    currentBitmap.recycle();
+                }
+                currentBitmap = decoded;
+                cropView.setBitmap(currentBitmap);
+                cropView.setCorners(detected);
+                cropView.setPreviewFilter(SmartCropDetector.getPreviewColorFilter(selectedFilter));
+                updateBadge();
+            });
+        });
     }
 
     private void launchCamera() {
@@ -294,6 +415,7 @@ public class ScanActivity extends Activity {
                 currentBitmap = decoded;
                 cropView.setBitmap(currentBitmap);
                 cropView.setCorners(detected);
+                cropView.setPreviewFilter(SmartCropDetector.getPreviewColorFilter(selectedFilter));
                 updateBadge();
             });
         });
@@ -353,7 +475,11 @@ public class ScanActivity extends Activity {
                 }
                 updateBadge();
                 if (scanAnother) {
-                    launchCamera();
+                    if (!galleryQueue.isEmpty()) {
+                        loadNextGalleryImage();
+                    } else {
+                        launchCamera();
+                    }
                 } else {
                     launchSavePdf();
                 }
@@ -453,24 +579,61 @@ public class ScanActivity extends Activity {
             orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
         } catch (Exception ignored) {
         }
-
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
 
         BitmapFactory.Options opts = new BitmapFactory.Options();
-        int sample = 1;
-        int longest = Math.max(bounds.outWidth, bounds.outHeight);
-        while ((longest / sample) > maxSide) {
-            sample *= 2;
-        }
-        opts.inSampleSize = Math.max(1, sample);
+        opts.inSampleSize = calcSample(bounds.outWidth, bounds.outHeight, maxSide);
         opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-
         Bitmap bmp = BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
-        if (bmp == null) return null;
+        return applyExifRotation(bmp, orientation);
+    }
 
+    private Bitmap decodeUriWithExif(Uri uri, int maxSide) {
+        int orientation = ExifInterface.ORIENTATION_NORMAL;
+        if (Build.VERSION.SDK_INT >= 24) {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is != null) {
+                    ExifInterface exif = new ExifInterface(is);
+                    orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is == null) return null;
+            BitmapFactory.decodeStream(is, null, bounds);
+        } catch (Exception e) {
+            return null;
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = calcSample(bounds.outWidth, bounds.outHeight, maxSide);
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        Bitmap bmp;
+        try (InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is == null) return null;
+            bmp = BitmapFactory.decodeStream(is, null, opts);
+        } catch (Throwable e) {
+            return null;
+        }
+        return applyExifRotation(bmp, orientation);
+    }
+
+    private int calcSample(int w, int h, int maxSide) {
+        int s = 1;
+        int longest = Math.max(w, h);
+        while ((longest / s) > maxSide) s *= 2;
+        return Math.max(1, s);
+    }
+
+    private Bitmap applyExifRotation(Bitmap bmp, int orientation) {
+        if (bmp == null) return null;
         int degrees = 0;
         switch (orientation) {
             case ExifInterface.ORIENTATION_ROTATE_90: degrees = 90; break;
