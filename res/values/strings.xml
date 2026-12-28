@@ -19,4 +19,9 @@
     <string name="default_dialog_msg">هل تريد جعل LitePDF القارئ الافتراضي لملفات PDF؟\n\nسيتم فتح إعدادات التطبيق — اضغط على «الفتح بشكل افتراضي»، أو عند فتح أي ملف PDF اختر LitePDF ثم «دائماً».</string>
     <string name="set_default_now">تعيين الآن</string>
     <string name="later">لاحقاً</string>
+    <string name="images_to_pdf">تحويل صور إلى PDF</string>
+    <string name="converting_pdf">جاري تحويل الصور إلى PDF...</string>
+    <string name="convert_success">تم إنشاء ملف PDF بنجاح</string>
+    <string name="convert_error">تعذر تحويل الصور إلى PDF. حاول مرة أخرى.</string>
+    <string name="no_images_selected">لم يتم اختيار أي صور</string>
 </resources>

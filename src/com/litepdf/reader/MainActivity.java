@@ -2,6 +2,8 @@ package com.litepdf.reader;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -9,11 +11,17 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.pdf.PdfDocument;
 import android.graphics.pdf.PdfRenderer;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -39,14 +47,21 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
     private static final int REQ_OPEN_PDF = 1001;
+    private static final int REQ_PICK_IMAGES = 1002;
+    private static final int REQ_SAVE_PDF = 1003;
     private static final String PREFS_NAME = "litepdf_prefs";
     private static final String KEY_NIGHT_MODE = "night_mode";
     private static final String KEY_RECENTS = "recent_uris";
@@ -54,6 +69,8 @@ public class MainActivity extends Activity {
     private static final String KEY_NAME_PREFIX = "name_";
     private static final String KEY_DEFAULT_PROMPT_SHOWN = "default_prompt_shown";
     private static final int MAX_RECENTS = 15;
+
+    private final List<Uri> pendingImageUris = new ArrayList<>();
 
     private SharedPreferences prefs;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -200,8 +217,23 @@ public class MainActivity extends Activity {
         openBtn.setOnClickListener(v -> launchFilePicker());
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnLp.bottomMargin = dp(24);
+        btnLp.bottomMargin = dp(12);
         layout.addView(openBtn, btnLp);
+
+        // Convert Images to PDF Button
+        Button imgToPdfBtn = new Button(this);
+        imgToPdfBtn.setText(R.string.images_to_pdf);
+        imgToPdfBtn.setTextColor(Color.WHITE);
+        imgToPdfBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        imgToPdfBtn.setTypeface(null, Typeface.BOLD);
+        imgToPdfBtn.setAllCaps(false);
+        imgToPdfBtn.setBackground(roundedRect(Color.parseColor("#1E293B"), 14));
+        imgToPdfBtn.setPadding(dp(20), dp(13), dp(20), dp(13));
+        imgToPdfBtn.setOnClickListener(v -> launchImagePicker());
+        LinearLayout.LayoutParams imgBtnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        imgBtnLp.bottomMargin = dp(24);
+        layout.addView(imgToPdfBtn, imgBtnLp);
 
         // Recent section header
         LinearLayout recentHeader = new LinearLayout(this);
@@ -429,10 +461,43 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void launchImagePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_PICK_IMAGES);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.convert_error, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void launchSavePdfPicker(int count) {
+        String ts = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
+        String defaultName = (count == 1 ? "image_" : "images_") + ts + ".pdf";
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/pdf");
+        intent.putExtra(Intent.EXTRA_TITLE, defaultName);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_SAVE_PDF);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.convert_error, Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_OPEN_PDF && resultCode == RESULT_OK && data != null) {
+        if (resultCode != RESULT_OK || data == null) {
+            return;
+        }
+        if (requestCode == REQ_OPEN_PDF) {
             Uri uri = data.getData();
             if (uri != null) {
                 try {
@@ -442,7 +507,228 @@ public class MainActivity extends Activity {
                 }
                 openPdfUri(uri, true);
             }
+        } else if (requestCode == REQ_PICK_IMAGES) {
+            pendingImageUris.clear();
+            ClipData clip = data.getClipData();
+            if (clip != null && clip.getItemCount() > 0) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri u = clip.getItemAt(i).getUri();
+                    if (u != null) pendingImageUris.add(u);
+                }
+            } else if (data.getData() != null) {
+                pendingImageUris.add(data.getData());
+            }
+            if (pendingImageUris.isEmpty()) {
+                Toast.makeText(this, R.string.no_images_selected, Toast.LENGTH_SHORT).show();
+            } else {
+                launchSavePdfPicker(pendingImageUris.size());
+            }
+        } else if (requestCode == REQ_SAVE_PDF) {
+            Uri destUri = data.getData();
+            if (destUri != null && !pendingImageUris.isEmpty()) {
+                try {
+                    final int takeFlags = data.getFlags()
+                            & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    getContentResolver().takePersistableUriPermission(destUri, takeFlags);
+                } catch (Exception ignored) {
+                }
+                List<Uri> copy = new ArrayList<>(pendingImageUris);
+                pendingImageUris.clear();
+                convertImagesToPdf(copy, destUri);
+            }
         }
+    }
+
+    private void convertImagesToPdf(final List<Uri> imageUris, final Uri destUri) {
+        final ProgressDialog progress = new ProgressDialog(this);
+        progress.setMessage(getString(R.string.converting_pdf));
+        progress.setCancelable(false);
+        progress.show();
+
+        executor.execute(() -> {
+            PdfDocument document = new PdfDocument();
+            int pagesCreated = 0;
+            boolean success = false;
+            try {
+                Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                int total = imageUris.size();
+                for (int i = 0; i < total; i++) {
+                    final int currentIdx = i + 1;
+                    mainHandler.post(() -> progress.setMessage(
+                            getString(R.string.converting_pdf) + " (" + currentIdx + "/" + total + ")"));
+
+                    Bitmap bmp = decodeImageWithExif(imageUris.get(i), 1800);
+                    if (bmp == null) continue;
+
+                    int bw = bmp.getWidth();
+                    int bh = bmp.getHeight();
+                    // A4 size at 72 DPI: 595 x 842 (auto portrait/landscape)
+                    int pageW = bw > bh ? 842 : 595;
+                    int pageH = bw > bh ? 595 : 842;
+
+                    PdfDocument.PageInfo pageInfo = new PdfDocument.PageInfo.Builder(pageW, pageH, pagesCreated + 1).create();
+                    PdfDocument.Page page = document.startPage(pageInfo);
+                    Canvas canvas = page.getCanvas();
+                    canvas.drawColor(Color.WHITE);
+
+                    float margin = 12f;
+                    float availW = pageW - margin * 2f;
+                    float availH = pageH - margin * 2f;
+                    float scale = Math.min(availW / bw, availH / bh);
+                    float drawW = bw * scale;
+                    float drawH = bh * scale;
+                    float left = (pageW - drawW) * 0.5f;
+                    float top = (pageH - drawH) * 0.5f;
+
+                    canvas.drawBitmap(bmp, null, new RectF(left, top, left + drawW, top + drawH), paint);
+                    document.finishPage(page);
+                    bmp.recycle();
+                    pagesCreated++;
+                }
+
+                if (pagesCreated > 0) {
+                    OutputStream os = null;
+                    try {
+                        os = getContentResolver().openOutputStream(destUri);
+                        if (os != null) {
+                            document.writeTo(os);
+                            os.flush();
+                            success = true;
+                        }
+                    } finally {
+                        if (os != null) {
+                            try {
+                                os.close();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    document.close();
+                } catch (Exception ignored) {
+                }
+            }
+
+            final boolean ok = success;
+            mainHandler.post(() -> {
+                try {
+                    if (progress.isShowing()) progress.dismiss();
+                } catch (Exception ignored) {
+                }
+                if (ok) {
+                    Toast.makeText(MainActivity.this, R.string.convert_success, Toast.LENGTH_SHORT).show();
+                    openPdfUri(destUri, true);
+                } else {
+                    Toast.makeText(MainActivity.this, R.string.convert_error, Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private Bitmap decodeImageWithExif(Uri uri, int maxSide) {
+        ContentResolver cr = getContentResolver();
+        int orientation = ExifInterface.ORIENTATION_NORMAL;
+        if (Build.VERSION.SDK_INT >= 24) {
+            InputStream exifIn = null;
+            try {
+                exifIn = cr.openInputStream(uri);
+                if (exifIn != null) {
+                    ExifInterface exif = new ExifInterface(exifIn);
+                    orientation = exif.getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (exifIn != null) {
+                    try {
+                        exifIn.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        InputStream in = null;
+        try {
+            in = cr.openInputStream(uri);
+            if (in == null) return null;
+            BitmapFactory.decodeStream(in, null, bounds);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSide);
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+
+        Bitmap decoded = null;
+        InputStream in2 = null;
+        try {
+            in2 = cr.openInputStream(uri);
+            if (in2 == null) return null;
+            decoded = BitmapFactory.decodeStream(in2, null, opts);
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            if (in2 != null) {
+                try {
+                    in2.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (decoded == null) return null;
+
+        int degrees = 0;
+        switch (orientation) {
+            case ExifInterface.ORIENTATION_ROTATE_90:
+                degrees = 90;
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_180:
+                degrees = 180;
+                break;
+            case ExifInterface.ORIENTATION_ROTATE_270:
+                degrees = 270;
+                break;
+        }
+        if (degrees != 0) {
+            try {
+                Matrix m = new Matrix();
+                m.postRotate(degrees);
+                Bitmap rotated = Bitmap.createBitmap(
+                        decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), m, true);
+                if (rotated != decoded) {
+                    decoded.recycle();
+                }
+                return rotated;
+            } catch (Throwable ignored) {
+                return decoded;
+            }
+        }
+        return decoded;
+    }
+
+    private int calculateInSampleSize(int width, int height, int maxSide) {
+        int inSampleSize = 1;
+        int longest = Math.max(width, height);
+        while ((longest / inSampleSize) > maxSide) {
+            inSampleSize *= 2;
+        }
+        return Math.max(1, inSampleSize);
     }
 
     private void openPdfUri(Uri uri, boolean fromPicker) {
